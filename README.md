@@ -11,6 +11,8 @@ behind an ingress that supports WebSocket upgrades.
 go get github.com/orbit-projects/orbit-sockets-go
 ```
 
+The module declares Go 1.24.0 as its minimum version.
+
 ```go
 package main
 
