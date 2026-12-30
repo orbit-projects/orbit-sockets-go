@@ -121,6 +121,89 @@ func TestHandlerRoundTripAndPathValidation(t *testing.T) {
 	}
 }
 
+func TestHandlerRequiresExactConfiguredOrigin(t *testing.T) {
+	server, err := sockets.NewServer(sockets.NewSettings(), func(context.Context, *sockets.Session) error {
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+
+	request, err := http.NewRequest(http.MethodGet, httpServer.URL+"/ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", httpServer.URL)
+	response, err := httpServer.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("same-host Origin without an explicit allowlist was accepted: status %d", response.StatusCode)
+	}
+}
+
+func TestHandlerAcceptsConfiguredExactOrigin(t *testing.T) {
+	settings := sockets.NewSettings()
+	settings.AllowedOrigins = []string{"https://app.example"}
+	server, err := sockets.NewServer(settings, func(context.Context, *sockets.Session) error {
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	address := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws"
+	conn, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"https://app.example"}},
+	})
+	if err != nil {
+		t.Fatal("configured exact origin was rejected")
+	}
+	defer conn.CloseNow()
+}
+
+func TestHandlerRejectsEmptyAndDuplicateOriginHeaders(t *testing.T) {
+	server, err := sockets.NewServer(sockets.NewSettings(), func(context.Context, *sockets.Session) error {
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+
+	for name, values := range map[string][]string{
+		"empty":     {""},
+		"duplicate": {"https://app.example", "https://app.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request, err := http.NewRequest(http.MethodGet, httpServer.URL+"/ws", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, value := range values {
+				request.Header.Add("Origin", value)
+			}
+			response, err := httpServer.Client().Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			if response.StatusCode != http.StatusForbidden {
+				t.Fatalf("invalid Origin headers were accepted: status %d", response.StatusCode)
+			}
+		})
+	}
+}
+
 func TestShutdownPermanentlyRejectsNewSessions(t *testing.T) {
 	server, err := sockets.NewServer(sockets.NewSettings(), func(context.Context, *sockets.Session) error {
 		return nil
