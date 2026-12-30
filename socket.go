@@ -145,8 +145,8 @@ type Settings struct {
 	MaxMessageBytes int
 }
 
-// NewSettings returns conservative listener defaults. An empty origin list permits only
-// same-host origins; configure exact origins to permit cross-origin browser clients.
+// NewSettings returns conservative listener defaults. An empty origin list permits clients
+// without an Origin header; configure exact origins to permit browser clients.
 func NewSettings() Settings {
 	return Settings{
 		Address:         "127.0.0.1:8765",
@@ -201,6 +201,22 @@ func isHTTPToken(value string) bool {
 	return true
 }
 
+func (s Settings) originAllowed(request *http.Request) bool {
+	values := request.Header.Values("Origin")
+	if len(values) == 0 {
+		return len(s.AllowedOrigins) == 0
+	}
+	if len(values) != 1 || values[0] == "" {
+		return false
+	}
+	for _, allowed := range s.AllowedOrigins {
+		if values[0] == allowed {
+			return true
+		}
+	}
+	return false
+}
+
 // Server provides a standalone HTTP listener with a bounded WebSocket endpoint.
 type Server struct {
 	settings Settings
@@ -243,6 +259,10 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if !s.settings.originAllowed(r) {
+			http.Error(w, "WebSocket origin is not allowed", http.StatusForbidden)
+			return
+		}
 		s.mu.Lock()
 		if s.stopped {
 			s.mu.Unlock()
@@ -258,9 +278,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.mu.Unlock()
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			OriginPatterns:  s.settings.AllowedOrigins,
-			Subprotocols:    s.settings.Subprotocols,
-			CompressionMode: websocket.CompressionDisabled,
+			InsecureSkipVerify: true,
+			Subprotocols:       s.settings.Subprotocols,
+			CompressionMode:    websocket.CompressionDisabled,
 		})
 		if err != nil {
 			<-s.slots

@@ -41,11 +41,11 @@ func main() {
 }
 ```
 
-Set `AllowedOrigins` to the exact browser origins permitted by the application. Without an explicit
-list, `coder/websocket` applies its same-host origin check. Message size, connection count, route,
-and compression are bounded or configured explicitly; compression is disabled by default. Use
-`Shutdown(ctx)` during process termination to stop accepts, cancel handlers, and close active
-sessions.
+Set `AllowedOrigins` to the exact browser origins permitted by the application. With an empty list,
+requests without an `Origin` header are allowed and requests with an `Origin` header are rejected.
+Message size, connection count, route, and compression are bounded or configured explicitly;
+compression is disabled by default. Use `Shutdown(ctx)` during process termination to stop accepts,
+cancel handlers, and close active sessions.
 
 `AllowedOrigins` accepts at most 256 unique `http://` or `https://` origins without paths, queries,
 fragments, credentials, or wildcard host patterns. `Subprotocols` accepts at most 64 unique HTTP
